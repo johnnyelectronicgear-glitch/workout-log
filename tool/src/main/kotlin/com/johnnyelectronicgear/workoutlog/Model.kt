@@ -19,6 +19,10 @@ data class AppData(
      * were blanked then because they can't be converted; logged workouts keep theirs.
      */
     val rirOnly: Boolean = false,
+    /** exercises you tagged yourself because they're not in the built-in list (0.6.1) */
+    val customExercises: List<ExerciseInfo> = emptyList(),
+    /** true once "(superset A)" in exercise names was turned into A1/A2 labels (0.6.1) */
+    val supersetsTagged: Boolean = false,
 )
 
 /** switches in Settings (0.6.0) */
@@ -53,6 +57,12 @@ data class Program(
     val weeks: Int? = null,
     /** yyyy-MM-dd of the first workout logged in this run of the program; null = not started */
     val startedOn: String? = null,
+    /** start dates (yyyy-MM-dd) of deload weeks in this run; each lasts 7 days (0.6.1) */
+    val deloads: List<String> = emptyList(),
+    /** how many training days the schedule slid forward by skips and swaps (0.6.1) */
+    val scheduleShift: Int = 0,
+    /** yyyy-MM-dd of a day whose scheduled workout was skipped (0.6.1) */
+    val skippedOn: String? = null,
 )
 
 @Serializable
@@ -62,6 +72,11 @@ data class Workout(
     val exercises: List<Exercise> = emptyList(),
     /** weekdays this workout is scheduled on, 1 = Monday ... 7 = Sunday */
     val days: List<Int> = emptyList(),
+    /**
+     * the exercises as they were before deload numbers were filled in for today's session;
+     * put back when the workout is finished or stopped (0.6.1)
+     */
+    val deloadBackup: List<Exercise>? = null,
 )
 
 @Serializable
@@ -90,6 +105,10 @@ data class Exercise(
     val warmups: Boolean? = null,
     /** which of today's warm-up sets are ticked off, by position (0.6.0) */
     val warmupsDone: List<Int> = emptyList(),
+    /** superset label like "A1", "A2"; exercises sharing the letter are done together (0.6.1) */
+    val superset: String = "",
+    /** today's swap: the exercise's name in the program, put back after this session (0.6.1) */
+    val swappedFrom: String? = null,
 )
 
 @Serializable
@@ -112,6 +131,8 @@ data class LogEntry(
     /** set for entries logged from 0.2.0 on; used to work out the next workout */
     val programId: Long? = null,
     val workoutId: Long? = null,
+    /** done during a deload week; left out of PRs and progression (0.6.1) */
+    val deload: Boolean = false,
 )
 
 // ── helpers ──────────────────────────────────────────────────────────
@@ -190,7 +211,7 @@ fun AppData.lastTime(exerciseName: String, program: Program? = null): Pair<LogEn
     val sameProgramOnly = settings.lastTimeSameProgram && program != null && !program.quick
     for (entry in log) {
         if (sameProgramOnly && !entry.isFrom(program!!)) continue
-        val ex = entry.exercises.firstOrNull { it.name.trim().equals(name, ignoreCase = true) } ?: continue
+        val ex = entry.exercises.firstOrNull { sameExercise(it.name, name) } ?: continue
         return entry to ex
     }
     return null
@@ -214,11 +235,12 @@ data class NextUp(val workout: Workout, val whenLabel: String)
  */
 fun AppData.nextUp(program: Program, today: java.time.LocalDate): NextUp? {
     if (program.workouts.isEmpty()) return null
-    val scheduled = program.workouts.filter { it.days.isNotEmpty() }
-    if (scheduled.isNotEmpty()) {
+    val slots = program.weeklySlots()
+    if (slots.isNotEmpty()) {
         for (offset in 0..7) {
             val day = today.plusDays(offset.toLong())
-            val todays = scheduled.filter { day.dayOfWeek.value in it.days }
+            if (offset == 0 && program.skippedOn == today.toString()) continue
+            val todays = program.workoutsOn(day, slots)
             val pick = todays.firstOrNull { offset > 0 || lastDone(it) != today.toString() } ?: continue
             val label = when (offset) {
                 0 -> "Today"
@@ -237,9 +259,29 @@ fun AppData.nextUp(program: Program, today: java.time.LocalDate): NextUp? {
     return NextUp(program.workouts[(index + 1).mod(program.workouts.size)], "Next in rotation")
 }
 
+/** one entry per scheduled workout-day in a week, Monday first: (weekday, workout) */
+fun Program.weeklySlots(): List<Pair<Int, Workout>> =
+    (1..7).flatMap { d -> workouts.filter { d in it.days }.map { d to it } }
+
+/**
+ * The workouts for [day] after skips and swaps (0.6.1). Each skip slides the schedule forward
+ * one training day: Mon A, Wed B, Fri C with one skip on Monday becomes Wed A, Fri B, Mon C.
+ */
+fun Program.workoutsOn(day: java.time.LocalDate, slots: List<Pair<Int, Workout>> = weeklySlots()): List<Workout> {
+    val n = slots.size
+    if (n == 0) return emptyList()
+    return slots.indices
+        .filter { slots[it].first == day.dayOfWeek.value }
+        .map { i -> slots[(i - scheduleShift).mod(n)].second }
+}
+
+/** a program started again from week 1: no deloads, skips or swaps carried over */
+fun Program.freshRun(): Program = copy(startedOn = null, deloads = emptyList(), scheduleShift = 0, skippedOn = null)
+
 /** is anything in [program] scheduled for [today]? */
 fun Program.isRestDay(today: java.time.LocalDate): Boolean =
-    workouts.any { it.days.isNotEmpty() } && workouts.none { today.dayOfWeek.value in it.days }
+    workouts.any { it.days.isNotEmpty() } &&
+        (skippedOn == today.toString() || workouts.none { today.dayOfWeek.value in it.days })
 
 private val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -254,9 +296,16 @@ fun AppData.lastDone(workout: Workout): String? =
     log.firstOrNull { it.workoutId == workout.id || (it.workoutId == null && it.workoutName == workout.name) }?.date
 
 fun Workout.clearedMarks(): Workout = copy(
-    exercises = exercises.map { ex ->
-        ex.copy(sets = ex.sets.map { it.copy(status = SetStatus.NONE) }, note = "", warmupsDone = emptyList())
+    exercises = (deloadBackup ?: exercises).map { ex ->
+        ex.copy(
+            name = ex.swappedFrom ?: ex.name,
+            swappedFrom = null,
+            sets = ex.sets.map { it.copy(status = SetStatus.NONE) },
+            note = "",
+            warmupsDone = emptyList(),
+        )
     },
+    deloadBackup = null,
 )
 
 /** was this log entry done from [program]? Entries from before 0.2.0 match by name */
@@ -304,12 +353,30 @@ fun Program.weekOn(today: java.time.LocalDate): ProgramWeek {
     val start = startedOn?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
         ?: return ProgramWeek(1, weeks, started = false)
     val days = java.time.temporal.ChronoUnit.DAYS.between(mondayOf(start), mondayOf(today))
-    return ProgramWeek((days / 7).toInt().coerceAtLeast(0) + 1, weeks, started = true)
+    // each finished deload week pauses the count (0.6.1)
+    val paused = finishedDeloads(today)
+    return ProgramWeek(((days / 7).toInt() - paused).coerceAtLeast(0) + 1, weeks, started = true)
 }
+
+const val DELOAD_DAYS = 7L
+
+/** the deload running on [today], as its start date, or null */
+fun Program.activeDeload(today: java.time.LocalDate): java.time.LocalDate? =
+    deloads.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        .firstOrNull { start -> !today.isBefore(start) && today.isBefore(start.plusDays(DELOAD_DAYS)) }
+
+private fun Program.finishedDeloads(today: java.time.LocalDate): Int =
+    deloads.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        .count { start -> !today.isBefore(start.plusDays(DELOAD_DAYS)) }
 
 /** e.g. "Week 2 of 3", "3 weeks · starts with your first workout", "Week 4", or null */
 fun Program.weekLabel(today: java.time.LocalDate): String? {
     val w = weekOn(today)
+    activeDeload(today)?.let { start ->
+        val last = start.plusDays(DELOAD_DAYS - 1)
+        val until = last.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)
+        return "Deload week, through $until" + (weeks?.let { " · then week ${w.week} of $it" } ?: "")
+    }
     return when {
         w.finished -> "Finished · ${plural(weeks ?: 0, "week")}"
         weeks != null && !w.started -> "${plural(weeks, "week")} · starts with your first workout"

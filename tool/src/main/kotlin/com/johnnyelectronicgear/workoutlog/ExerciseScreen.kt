@@ -63,19 +63,35 @@ class ExerciseScreen(
         AppPage(
             title = ex.name.ifBlank { "Exercise" },
             onBack = { goBack() },
-            breadcrumb = listOfNotNull(program?.name?.takeUnless { program.quick }, workout.name).joinToString(" › "),
+            breadcrumb = listOfNotNull(
+                program?.name?.takeUnless { program.quick },
+                workout.name,
+                ex.superset.ifBlank { null }?.let { "Superset $it" },
+            ).joinToString(" › "),
             rightButton = LightBarButton.LightIcon(
                 icon = LightIcons.PENCIL,
                 onClick = { showOptions(ex, position, workout.exercises.size) },
             ),
-            bottomItems = listOfNotNull(
-                LightBarButton.Text(text = "ADD SET", onClick = {
-                    repo.addSet(programId, workoutId, exerciseId)
-                }),
-                workout.exercises.getOrNull(position + 1)?.let { nextEx ->
-                    LightBarButton.Text(text = "NEXT ›", onClick = { exerciseId = nextEx.id })
-                },
-            ),
+            // ‹ previous · ADD SET · next › (0.6.1); NEXT follows supersets
+            bottomItems = run {
+                val prev = workout.previousBefore(ex)
+                val next = workout.nextAfter(ex)
+                listOf(
+                    LightBarButton.LightIcon(
+                        icon = LightIcons.BACK,
+                        enabled = prev != null,
+                        onClick = { prev?.let { exerciseId = it.id } },
+                    ),
+                    LightBarButton.Text(text = "ADD SET", onClick = {
+                        repo.addSet(programId, workoutId, exerciseId)
+                    }),
+                    LightBarButton.LightIcon(
+                        icon = LightIcons.ARROW_RIGHT,
+                        enabled = next != null,
+                        onClick = { next?.let { exerciseId = it.id } },
+                    ),
+                )
+            },
         ) {
             RestTimerBar(notifications)
             SetProgress(ex.doneCount(), ex.sets.size)
@@ -89,6 +105,26 @@ class ExerciseScreen(
                 variant = LightTextVariant.Detail,
                 lighten = true,
             )
+
+            val deloadToday = workout.deloadBackup != null
+            if (deloadToday) {
+                EmptyNote("Deload week: 35% lighter, bottom of the rep range, half the sets.")
+            } else {
+                data.suggestionFor(ex)?.let { s ->
+                    ListRow(
+                        title = s.label,
+                        detail = "${s.reason}. Tap to fill in the sets not done yet.",
+                        onClick = { repo.applySuggestion(programId, workoutId, exerciseId, s) },
+                    )
+                }
+            }
+            val group = workout.supersetOf(ex)
+            if (group.size > 1) {
+                EmptyNote(
+                    "Superset: " + group.joinToString(" → ") { "${it.superset} ${it.name}" } +
+                        ". Rest comes after ${group.last().superset}.",
+                )
+            }
 
             if (settings.warmups && ex.warmupsOn()) {
                 val warmups = warmupSets(ex.workingWeight())
@@ -117,7 +153,8 @@ class ExerciseScreen(
                     onOpenSet = { i -> navigateTo(screenFactory = { SetScreen(it, programId, workoutId, exerciseId, i) }) },
                     onToggleStatus = { i ->
                         val status = repo.cycleSetStatus(programId, workoutId, exerciseId, i)
-                        if (status == SetStatus.DONE) startRestAfterSet(ex)
+                        // in a superset, rest only after its last exercise
+                        if (status == SetStatus.DONE && workout.restsAfter(ex)) startRestAfterSet(ex)
                     },
                     prSets = prs.map { it.setIndex }.toSet(),
                 )
@@ -199,12 +236,21 @@ class ExerciseScreen(
     private fun showOptions(ex: Exercise, position: Int, count: Int) {
         val restOption = "Rest time (${formatSeconds(ex.restSecondsOrDefault())})"
         val warmupOption = "Turn warm-ups ${if (ex.warmupsOn()) "off" else "on"}"
+        val data = repo.data.value
+        val info = data.infoFor(ex.name)
+        val supersetOption = "Superset (${ex.superset.ifBlank { "none" }})"
+        val musclesOption = "Muscles (${info?.primary?.label ?: "not set"})"
+        val undoSwap = ex.swappedFrom?.let { "Back to ${it}" }
         val options = mutableListOf(
+            "Swap exercise",
             "Rename exercise",
             "Turn straight sets ${if (ex.straightSets) "off" else "on"}",
             restOption,
             warmupOption,
+            supersetOption,
+            musclesOption,
         )
+        if (undoSwap != null) options.add(1, undoSwap)
         val moveUp = position > 0
         val moveDown = position < count - 1
         if (moveUp) options += "Move up"
@@ -228,6 +274,26 @@ class ExerciseScreen(
                     else parseRestTime(text)?.let { repo.setRestSeconds(programId, workoutId, exerciseId, it) }
                 }
                 warmupOption -> repo.setWarmups(programId, workoutId, exerciseId, !ex.warmupsOn())
+                "Swap exercise" -> swap(ex)
+                undoSwap -> repo.swapExercise(programId, workoutId, exerciseId, ex.swappedFrom!!, permanent = true)
+                supersetOption -> askText(
+                    "Superset label, like A1 or A2 (blank = none)",
+                    ex.superset,
+                    autoCapitalize = true,
+                ) { text -> repo.setSuperset(programId, workoutId, exerciseId, text) }
+                musclesOption -> if (info != null && data.customExercises.none { sameExercise(it.name, ex.name) }) {
+                    chooseOption(
+                        ex.name,
+                        listOf(
+                            "Main: ${info.primary.label}",
+                            "Helpers: ${info.helpers.joinToString { it.label }.ifEmpty { "none" }}",
+                            "${info.equipment.label} · ${info.movement.label}",
+                            "Change main muscle",
+                        ),
+                    ) { c -> if (c == 3) tagMuscle(ex.name) }
+                } else {
+                    tagMuscle(ex.name)
+                }
                 "Move up" -> repo.moveExercise(programId, workoutId, exerciseId, -1)
                 "Move down" -> repo.moveExercise(programId, workoutId, exerciseId, +1)
                 "Clear exercise" -> confirm(
@@ -239,12 +305,49 @@ class ExerciseScreen(
                     repo.deleteExercise(programId, workoutId, exerciseId)
                     goBack()
                 }
-                else -> if (choice == 1) {
+                else -> if (options[choice].startsWith("Turn straight sets")) {
                     repo.updateExercise(programId, workoutId, exerciseId) {
                         it.copy(straightSets = !it.straightSets).copiedDownFromFirstSet()
                     }
                 }
             }
+        }
+    }
+
+    /** asks which similar exercise to swap to, then whether it's for today or for good */
+    private fun swap(ex: Exercise) {
+        val data = repo.data.value
+        val similar = data.similarExercises(ex.name)
+        if (similar.isEmpty()) {
+            confirm(
+                "\"${ex.name}\" isn't in the built-in exercise list yet, so there's nothing to compare " +
+                    "it with.\n\nSet its main muscle first, then swap.",
+                "SET MUSCLE",
+            ) { tagMuscle(ex.name) }
+            return
+        }
+        val labels = similar.map { "${it.name} (${it.equipment.label.lowercase()})" } + "Type a name"
+        chooseOption("Swap ${ex.name} for", labels) { i ->
+            if (i == similar.size) {
+                askText("Exercise name", "") { name -> if (name.isNotEmpty()) swapScope(name) }
+            } else {
+                swapScope(similar[i].name)
+            }
+        }
+    }
+
+    private fun swapScope(newName: String) {
+        val options = listOf("Today only", "Keep in program")
+        chooseOption("Swap to $newName", options) { i ->
+            repo.swapExercise(programId, workoutId, exerciseId, newName, permanent = i == 1)
+        }
+    }
+
+    /** picks the main muscle for an exercise that isn't in the built-in list */
+    private fun tagMuscle(name: String) {
+        val muscles = ExerciseLibrary.muscles
+        chooseOption("Main muscle for $name", muscles.map { it.label }) { i ->
+            repo.tagExercise(name, muscles[i])
         }
     }
 }

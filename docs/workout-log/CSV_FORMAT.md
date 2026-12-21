@@ -16,7 +16,8 @@ One row per **set**.
 | --- | --- | --- |
 | `program` | `Hypertrophy Block` | |
 | `workout` | `Upper A` | |
-| `exercise` | `Bench Press` | |
+| `exercise` | `Bench Press` | "(superset A)" at the end of a name is turned into a superset label |
+| `superset` | `A1` | exercises sharing a letter are a superset, done in number order (0.6.1) |
 | `intensity_type` | `RIR` | `RIR` (default). From 0.6.0 programs are RIR only: a program row marked `RPE` is imported as RIR with its number left blank. Log rows keep `RPE` for workouts recorded that way |
 | `straight_sets` | `yes` | yes/no, true/false, 1/0 |
 | `set` | `1` | set number. Rows are sorted by it |
@@ -42,11 +43,19 @@ and `days`, plus:
 | `date` | `2026-12-15` | **required for log import**, year-month-day |
 | `status` | `done` | `done` / `failed` / `none` (also ✓ ✕ yes x) |
 | `note` | `belt on set 3` | that day's note for the exercise, on its first set row |
+| `deload` | `yes` | the workout was done in a deload week (0.6.1) |
 
 **Import rules:** a file that has a `date` column is treated as a log import. Rows are grouped
 into workouts by date + program + workout. A group that's already in the log (same date,
 program and workout) is skipped, so re-uploading the same file is safe. Rows with a badly
 formatted date are ignored.
+
+## Layout (0.6.2)
+
+Exports put a blank row and a heading line in the first column between workouts, such as
+`# MAPS · Day 1 · Mon` in programs.csv and `# Week 2 · Day 1 · Mon 2026-12-14` in workout-log.csv.
+They're only there to make the file easy to read. Import skips blank rows and any row whose
+first filled cell starts with `#`, so you can add your own `#` notes too.
 
 ## Markdown exports
 

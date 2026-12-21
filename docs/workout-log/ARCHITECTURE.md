@@ -39,6 +39,9 @@ A map of the code for whoever picks it up next. Every file mentioned is in
 | `ToolEntryPoint.kt` | `@EntryPoint` for the SDK. Declares the **Export** and **Import** folders that the Tool Manager shows, and receives the rest timer's alert (`onAlert`). |
 | `Version.kt` | `APP_VERSION` and `APP_NAME`, shown in Settings. CI checks that they match `versionName` and `label` in `lighttool.toml`. |
 | `Training.kt` | Pure training logic (0.6.0): compound guess, rest-time defaults and parsing, warm-up sets, estimated 1RM, `records()`, `prsInSession()`, `prSummary()` and `history()`. Unit-tested. |
+| `Library.kt` | The built-in exercise list (`ExerciseLibrary`), `Muscle`/`Movement`/`Equipment`, name matching (`matchLibrary`, `infoFor`) and `similarExercises` for swaps. See D-023. |
+| `Coaching.kt` | Pure logic for 0.6.1/0.6.2: rep ranges, progression (`suggestNext`), deload (`deloaded`), supersets (`nextAfter`, `restsAfter`, `supersetsFromNames`) and `weeklyVolume`. Unit-tested in `CoachingTest.kt`. |
+| `VolumeScreen.kt` | Weekly volume: front/back body outlines drawn on a Compose `Canvas`, and sets per muscle. |
 | `RestTimer.kt` | The rest timer: in-memory countdown, the Light alert that ends it, the buzz, and the `RestTimerBar` composable. See D-022. |
 | `HistoryScreen.kt` | `ExerciseHistoryScreen`: sessions, records, and estimated 1RM trend for one exercise name. |
 | `Ui.kt` | Shared building blocks: `AppScreen` (base class with `repo`, `askText`, `confirm`, `chooseOption`, `startRestAfterSet`), `AppPage` (top bar, breadcrumb, scroll area, bottom bar, message overlay), `Rule`, `ListRow`, `SectionLabel`, `HeroCard`, `SetTable`, `SetProgress` and date helpers. See D-011 for the visual rules. |
@@ -58,17 +61,21 @@ A map of the code for whoever picks it up next. Every file mentioned is in
 AppData
 ├── programs: [Program]
 │     ├── id, name, quick (hidden holder for Quick workouts)
+│     ├── weeks?, startedOn?, deloads [dates], scheduleShift, skippedOn?   (0.6.1)
 │     └── workouts: [Workout]
-│           ├── id, name, days [1=Mon … 7=Sun]
+│           ├── id, name, days [1=Mon … 7=Sun], deloadBackup? (0.6.1)
 │           └── exercises: [Exercise]
 │                 ├── id, name, intensityType (RIR; RPE only in old log entries), straightSets
 │                 ├── restSeconds?, warmups?, warmupsDone   (0.6.0; null = default for compounds)
+│                 ├── superset ("A1"), swappedFrom?   (0.6.1)
 │                 └── sets: [WorkoutSet]  weight?, reps?, repRange, intensity?, status (NONE|DONE|FAILED)
 ├── log: [LogEntry]          newest date first; a *copy* of the workout at finish time
 ├── activeProgramId?         which program the home screen follows
 ├── session?                 the workout in progress (programId, workoutId, startedOn)
 ├── settings                 restTimer, restBuzz, warmups, lastTimeSameProgram (0.6.0)
 ├── rirOnly                  true once programs were switched to RIR (0.6.0 migration)
+├── customExercises          exercises you tagged yourself (0.6.1)
+├── supersetsTagged          true once "(superset A)" names became A1/A2 (0.6.1 migration)
 └── nextId                   one counter for every id
 ```
 
@@ -101,7 +108,7 @@ returned, so pressing back on a confirm screen does nothing.
 
 ## Tests
 
-`tool/src/test/.../TrainingTest.kt` covers rest times, warm-ups, estimated 1RM, records and PR badges, last-time scope and the RIR migration. `CsvRoundTripTest.kt` covers CSV export/import round
+`tool/src/test/.../CoachingTest.kt` covers the exercise list matching, swaps, progression, deload, skip, supersets, weekly volume and the CSV layout. `TrainingTest.kt` covers rest times, warm-ups, estimated 1RM, records and PR badges, last-time scope and the RIR migration. `CsvRoundTripTest.kt` covers CSV export/import round
 trips, re-import behaviour, hand-written CSVs, straight-set syncing, the next-up schedule and
 rotation, and hiding Quick workouts from exports. UI code has no automated tests and is
 checked on the phone.

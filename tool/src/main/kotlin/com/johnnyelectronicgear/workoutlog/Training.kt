@@ -25,7 +25,8 @@ fun isCompoundName(name: String): Boolean {
 const val COMPOUND_REST_SECONDS = 180
 const val OTHER_REST_SECONDS = 90
 
-fun Exercise.isCompound(): Boolean = isCompoundName(name)
+/** compound by the built-in list when the name is in it, else by the name's words */
+fun Exercise.isCompound(): Boolean = matchLibrary(name)?.compound ?: isCompoundName(name)
 
 /** this exercise's rest time: its own setting, else 3:00 for compounds and 1:30 for the rest */
 fun Exercise.restSecondsOrDefault(): Int =
@@ -121,7 +122,9 @@ data class ExerciseRecords(
     val isEmpty: Boolean get() = heaviest == null && bestE1rm == null && repsAtWeight.isEmpty()
 }
 
-fun sameExercise(a: String, b: String): Boolean = a.trim().equals(b.trim(), ignoreCase = true)
+/** same exercise name, ignoring case and a "(superset A)" note */
+fun sameExercise(a: String, b: String): Boolean =
+    baseExerciseName(a).equals(baseExerciseName(b), ignoreCase = true)
 
 /** sets marked done, with a weight and reps, that count toward records */
 private fun Exercise.recordSets(): List<WorkoutSet> =
@@ -134,6 +137,7 @@ fun AppData.records(exerciseName: String): ExerciseRecords {
     val reps = mutableMapOf<Double, Record<Int>>()
     // oldest first, so a tie keeps the date it was first reached
     for (entry in log.asReversed()) {
+        if (entry.deload) continue
         for (ex in entry.exercises) {
             if (!sameExercise(ex.name, exerciseName)) continue
             for (s in ex.recordSets()) {

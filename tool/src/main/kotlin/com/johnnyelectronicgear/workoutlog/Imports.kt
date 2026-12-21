@@ -17,7 +17,10 @@ object Imports {
     class Result(val data: AppData, val summary: String)
 
     fun importCsv(data: AppData, text: String): Result {
-        val rows = parseCsv(text.removePrefix("﻿")).filter { row -> row.any { it.isNotBlank() } }
+        // blank rows and "# Week 1 · Day 1" heading lines (0.6.2 exports) are skipped
+        val rows = parseCsv(text.removePrefix("﻿"))
+            .filter { row -> row.any { it.isNotBlank() } }
+            .filterNot { row -> row.firstOrNull { it.isNotBlank() }?.trim()?.startsWith("#") == true }
         if (rows.isEmpty()) return Result(data, "file was empty")
         val header = rows.first().map { it.trim().lowercase().replace(' ', '_') }
         val missing = listOf("program", "workout", "exercise").filter { it !in header }
@@ -53,7 +56,7 @@ object Imports {
                 val exercises = workoutRows.groupBy { it.v("exercise") }.map { (exerciseName, exRows) ->
                     // programs are RIR only from 0.6.0; RPE numbers in a file are dropped
                     exerciseFrom(nextId++, exerciseName, exRows).asRir()
-                }
+                }.let { Workout(0, workoutName, it).supersetsFromNames().exercises }
                 val days = parseDays(workoutRows.firstOrNull { it.v("days").isNotBlank() }?.v("days"))
                 val existing = workouts.indexOfFirst { it.name.equals(workoutName, ignoreCase = true) }
                 if (existing >= 0) {
@@ -107,7 +110,8 @@ object Imports {
                 val exercises = rows.groupBy { it.v("exercise") }.map { (name, exRows) ->
                     exerciseFrom(nextId++, name, exRows)
                 }
-                log += LogEntry(nextId++, date, program, workout, exercises)
+                val deload = rows.any { it.v("deload").lowercase() in setOf("yes", "y", "true", "1") }
+                log += LogEntry(nextId++, date, program, workout, exercises, deload = deload)
                 added++
             }
 
@@ -142,7 +146,11 @@ object Imports {
             .filterNot { it.weight == null && it.reps == null && it.repRange.isBlank() && it.intensity == null && rows.size > 1 }
             .ifEmpty { listOf(WorkoutSet()) }
         val note = rows.firstNotNullOfOrNull { it.v("note").takeIf { n -> n.isNotBlank() } }.orEmpty()
-        return Exercise(id = id, name = name, intensityType = type, straightSets = straight, sets = sets, note = note)
+        val superset = first.v("superset").trim().uppercase()
+        return Exercise(
+            id = id, name = name, intensityType = type, straightSets = straight, sets = sets, note = note,
+            superset = superset,
+        )
     }
 
     /** "Mon, Thu" / "monday thursday" -> [1, 4]; null when the cell is empty */

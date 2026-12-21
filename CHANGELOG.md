@@ -10,10 +10,44 @@ must go up by one with every build you install.
 
 ## [Unreleased]
 
-### Planned for 0.6.1
-- Exercise screen bottom bar: ‹ PREVIOUS on the left, ADD SET in the middle, NEXT › on the right.
-- Exercise history: the SESSIONS and RECORDS buttons are cut off; shorten them (e.g. LOG · PRS · 1RM).
-- Workout screen: ADD EXERCISE is cut off; shorten it, and check every bottom bar for long labels.
+## [0.6.2] - 2026-12-21 (versionCode 11)
+
+The rest of the December plan: 0.6.1 and 0.6.2 ship together in this one build.
+
+### Added (planned as 0.6.1)
+- **Built-in exercise list** of about 150 lifts, tagged by main muscle, helper muscles, movement
+  and equipment. Your exercise names are matched to it (plurals and short forms like "DB" are
+  fine); every exercise in your MAPS files matches. An exercise that isn't in the list can be
+  given its main muscle from the pencil menu (Muscles).
+- **Swap exercise** (pencil menu): picks from similar exercises (same movement and main muscle
+  first) or a name you type, for today only or kept in the program. "Back to …" undoes a swap.
+- **Progression nudges.** Each exercise shows a suggestion such as "Try 190 × 8" with the
+  reason, from your last session's reps, rep range and RIR (double progression, 5 lb steps).
+  Tap it to fill the sets you haven't done yet. Deload sessions are ignored.
+- **Deload week** (program pencil menu): for 7 days every workout you start is 35% lighter,
+  at the bottom of its rep range, with half the sets rounded up. The program's week count
+  pauses, so it ends a week later. Deload workouts are marked in the log and history and don't
+  count for PRs or progression. "End deload week early" cancels it.
+- **Skip and swap a workout.** SKIP on the home screen moves today's scheduled workout to the
+  next training day and slides the rest of the schedule forward. "Swap today's workout" does a
+  different one today, and the scheduled one stays next up.
+- **Supersets.** Exercises labelled A1, A2 (pencil menu, or the new `superset` CSV column) are
+  done together: NEXT goes A1 → A2 → back to A1 until the sets are done, and the rest timer only
+  starts after A2. "(superset A)" in exercise names, as in MAPS Phase III, turns into A1/A2
+  labels automatically.
+
+### Added (planned as 0.6.2)
+- **Weekly volume** on the home screen: front and back body outlines, with the muscles you
+  trained this week shaded and the selected one filled in, plus sets per muscle. Each done set
+  counts 1 for the main muscle and 0.5 for each helper. Arrows step through earlier weeks.
+- **Easier-to-read CSVs.** Exports put a blank row and a heading line (`# MAPS · Day 1 · Mon`,
+  `# Week 2 · Day 1 · Mon 2026-12-14`) between workouts. Import skips blank rows and `#` lines,
+  so files still round-trip. New columns: `superset` (programs) and `deload` (log).
+
+### Changed
+- Exercise screen bottom bar: ‹ previous · ADD SET · next ›.
+- Exercise history buttons are LOG · PRS · 1RM (SESSIONS and RECORDS were cut off).
+- The workout screen's ADD EXERCISE is now a + icon (it was cut off).
 
 ## [0.6.0] - 2026-12-19 (versionCode 10)
 

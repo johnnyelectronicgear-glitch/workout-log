@@ -44,8 +44,9 @@ class ExerciseHistoryScreen(
             onBack = { goBack() },
             breadcrumb = "History · ${plural(sessions.size, "session")}",
             bottomItems = listOf(
-                LightBarButton.Text(text = "SESSIONS", enabled = view != View.SESSIONS, onClick = { view = View.SESSIONS }),
-                LightBarButton.Text(text = "RECORDS", enabled = view != View.RECORDS, onClick = { view = View.RECORDS }),
+                // short labels: three text buttons only fit about four letters each (0.6.1)
+                LightBarButton.Text(text = "LOG", enabled = view != View.SESSIONS, onClick = { view = View.SESSIONS }),
+                LightBarButton.Text(text = "PRS", enabled = view != View.RECORDS, onClick = { view = View.RECORDS }),
                 LightBarButton.Text(text = "1RM", enabled = view != View.E1RM, onClick = { view = View.E1RM }),
             ),
         ) {
@@ -64,7 +65,7 @@ class ExerciseHistoryScreen(
     @Composable
     private fun Sessions(sessions: List<ExerciseSession>) {
         sessions.forEach { s ->
-            SectionLabel(prettyDate(s.entry.date))
+            SectionLabel(prettyDate(s.entry.date) + if (s.entry.deload) " · deload" else "")
             LightText(
                 text = listOf(s.entry.workoutName, s.entry.programName).distinct().joinToString(" · "),
                 variant = LightTextVariant.Detail,
