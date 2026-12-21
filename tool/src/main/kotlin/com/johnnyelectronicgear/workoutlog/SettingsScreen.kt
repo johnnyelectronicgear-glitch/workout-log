@@ -16,8 +16,8 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 
 /**
- * Opened from the gear on the home screen. Holds the app's name and version (moved off the
- * home screen in 0.4.0) and a few data facts.
+ * Opened from the gear on the home screen. Holds the workout switches (rest timer, its buzz,
+ * warm-ups, "last time" scope; 0.6.0), a few data facts, and the app's name and version.
  */
 class SettingsScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedActivity) {
 
@@ -32,6 +32,39 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(seal
             message = message,
             onDismissMessage = { message = null },
         ) {
+            val settings = data.settings
+            SectionLabel("Workouts")
+            ListRow(
+                title = "Rest timer: ${onOff(settings.restTimer)}",
+                detail = "Starts when you mark a set done",
+                onClick = {
+                    repo.updateSettings { it.copy(restTimer = !it.restTimer) }
+                    if (settings.restTimer) RestTimer.stop(lightContext.notifications)
+                },
+            )
+            if (settings.restTimer) {
+                ListRow(
+                    title = "Rest timer buzz: ${onOff(settings.restBuzz)}",
+                    detail = if (settings.restBuzz) "Buzzes and opens $APP_NAME when rest is over"
+                    else "The timer counts down silently",
+                    onClick = {
+                        repo.updateSettings { it.copy(restBuzz = !it.restBuzz) }
+                        // takes effect now: a running timer keeps going without its alarm
+                        if (settings.restBuzz) RestTimer.silence(lightContext.notifications)
+                    },
+                )
+            }
+            ListRow(
+                title = "Warm-up sets: ${onOff(settings.warmups)}",
+                detail = "Each exercise also has its own switch",
+                onClick = { repo.updateSettings { it.copy(warmups = !it.warmups) } },
+            )
+            ListRow(
+                title = "Last time from: ${if (settings.lastTimeSameProgram) "this program only" else "any program"}",
+                detail = "Which past workout \"Last time\" shows for an exercise",
+                onClick = { repo.updateSettings { it.copy(lastTimeSameProgram = !it.lastTimeSameProgram) } },
+            )
+
             SectionLabel("Your data")
             ListRow(
                 title = "Programs",
@@ -70,3 +103,5 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(seal
         }
     }
 }
+
+private fun onOff(on: Boolean) = if (on) "On" else "Off"

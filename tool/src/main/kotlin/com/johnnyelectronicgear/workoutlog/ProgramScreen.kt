@@ -76,8 +76,10 @@ class ProgramScreen(
         val isActive = repo.data.value.activeProgramId == program.id
         val list = repo.data.value.visiblePrograms
         val index = list.indexOfFirst { it.id == program.id }
+        val deloading = program.activeDeload(java.time.LocalDate.now()) != null
         val options = listOfNotNull(
             "Make active program".takeUnless { isActive },
+            if (deloading) "End deload week early" else "Start deload week",
             "Set length (weeks)",
             "Restart from week 1".takeIf { program.startedOn != null },
             "Move up in list".takeIf { index > 0 },
@@ -89,6 +91,14 @@ class ProgramScreen(
             when (options[choice]) {
                 "Make active program" -> repo.setActiveProgram(programId)
                 "Set length (weeks)" -> askWeeks(program)
+                "Start deload week" -> confirm(
+                    "Start a deload week for \"${program.name}\" today?\n\nFor 7 days, each workout you " +
+                        "start is 35% lighter, at the bottom of its rep range, with half the sets " +
+                        "(rounded up). The week count pauses, so the program ends a week later. " +
+                        "Deload workouts don't count for PRs or progression.",
+                    "DELOAD",
+                ) { repo.startDeload(programId) }
+                "End deload week early" -> repo.endDeload(programId)
                 "Restart from week 1" -> confirm(
                     "Restart \"${program.name}\" from week 1?\n\nThe week count starts again with " +
                         "your next workout. Your log is kept.",

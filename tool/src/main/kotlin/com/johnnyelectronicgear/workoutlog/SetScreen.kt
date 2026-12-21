@@ -11,7 +11,7 @@ import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightTextField
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 
-/** Edit one set's weight, reps, rep range and RPE/RIR, and its done mark. */
+/** Edit one set's weight, reps, rep range and RIR, and its done mark. */
 class SetScreen(
     sealedActivity: SealedLightActivity,
     private val programId: Long,
@@ -68,7 +68,9 @@ class SetScreen(
                     SetStatus.FAILED -> "✕  Failed"
                 },
                 detail = "Tap to change",
-                onClick = { repo.cycleSetStatus(programId, workoutId, exerciseId, index) },
+                onClick = {
+                    if (repo.cycleSetStatus(programId, workoutId, exerciseId, index) == SetStatus.DONE) startRestAfterSet(ex)
+                },
             )
         }
     }

@@ -82,6 +82,11 @@ class FinishScreen(
                     .fillMaxWidth()
                     .padding(top = 1f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp()),
             )
+            val prs = data.prSummary(workout)
+            if (prs.isNotEmpty()) {
+                SectionLabel("New PRs")
+                prs.forEach { line -> EmptyNote(line) }
+            }
             EmptyNote("Saving copies this workout into your log and clears the done marks for next time.")
         }
     }

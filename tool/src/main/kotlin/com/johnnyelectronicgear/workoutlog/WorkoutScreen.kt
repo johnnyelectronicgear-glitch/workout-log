@@ -39,7 +39,8 @@ class WorkoutScreen(
                 onClick = { showOptions(program, workout, inSession) },
             ),
             bottomItems = listOf(
-                LightBarButton.Text(text = "ADD EXERCISE", onClick = {
+                // an icon, because "ADD EXERCISE" didn't fit next to START (0.6.1)
+                LightBarButton.LightIcon(icon = LightIcons.ADD, onClick = {
                     askText("Exercise name", "") { name ->
                         if (name.isNotEmpty()) {
                             val id = repo.addExercise(programId, workoutId, name)
@@ -64,6 +65,9 @@ class WorkoutScreen(
             message = pendingMessage,
             onDismissMessage = { pendingMessage = null },
         ) {
+            if (workout.deloadBackup != null) {
+                EmptyNote("Deload week: today's weights are 35% lighter, reps at the bottom of the range, half the sets.")
+            }
             if (inSession) {
                 SectionLabel("In progress")
                 SetProgress(workout.doneCount(), workout.setCount())
@@ -74,11 +78,11 @@ class WorkoutScreen(
             }
             SectionLabel("Exercises")
             if (workout.exercises.isEmpty()) {
-                EmptyNote("No exercises yet. Tap ADD EXERCISE.")
+                EmptyNote("No exercises yet. Tap + to add one.")
             }
             workout.exercises.forEach { ex ->
                 ListRow(
-                    title = ex.name.ifBlank { "Unnamed exercise" },
+                    title = listOfNotNull(ex.superset.ifBlank { null }, ex.name.ifBlank { "Unnamed exercise" }).joinToString(" · "),
                     detail = exerciseSummary(ex),
                     trailing = if (ex.sets.isEmpty()) null else "${ex.doneCount()}/${ex.sets.size}",
                     onClick = { navigateTo(screenFactory = { ExerciseScreen(it, programId, workoutId, ex.id) }) },

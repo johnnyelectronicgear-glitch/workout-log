@@ -8,12 +8,12 @@ object Exports {
     const val DIR = "exports"
 
     val PROGRAM_COLUMNS = listOf(
-        "program", "workout", "exercise", "intensity_type", "straight_sets",
+        "program", "workout", "exercise", "superset", "intensity_type", "straight_sets",
         "set", "weight", "reps", "rep_range", "intensity", "days", "weeks",
     )
     val LOG_COLUMNS = listOf(
         "date", "program", "workout", "exercise", "intensity_type",
-        "set", "weight", "reps", "rep_range", "intensity", "status", "note",
+        "set", "weight", "reps", "rep_range", "intensity", "status", "note", "deload",
     )
 
     fun files(data: AppData): Map<String, String> = mapOf(
@@ -23,15 +23,20 @@ object Exports {
         "workout-log.md" to logMarkdown(data),
     )
 
+    /**
+     * One row per set. From 0.6.2 a blank row and a "# Program · Workout · days" line separate
+     * the workouts so the file is easy to read in a spreadsheet; import skips both.
+     */
     fun programsCsv(data: AppData): String = buildString {
         appendCsvRow(PROGRAM_COLUMNS)
         data.visiblePrograms.forEach { p ->
             p.workouts.forEach { w ->
+                appendSeparator(listOfNotNull(p.name, w.name, w.daysLabel().ifEmpty { null }).joinToString(" · "))
                 w.exercises.forEach { ex ->
                     ex.sets.forEachIndexed { i, s ->
                         appendCsvRow(
                             listOf(
-                                p.name, w.name, ex.name, ex.intensityType.name,
+                                p.name, w.name, ex.name, ex.superset, ex.intensityType.name,
                                 if (ex.straightSets) "yes" else "no",
                                 (i + 1).toString(), s.weight?.trimmed().orEmpty(),
                                 s.reps?.toString().orEmpty(), s.repRange,
@@ -45,9 +50,11 @@ object Exports {
         }
     }
 
+    /** One row per set, with a blank row and a "# Week 2 · Day 1 · Mon 2026-12-14" line per workout. */
     fun logCsv(data: AppData): String = buildString {
         appendCsvRow(LOG_COLUMNS)
         data.log.forEach { e ->
+            appendSeparator(data.logHeading(e))
             e.exercises.forEach { ex ->
                 ex.sets.forEachIndexed { i, s ->
                     appendCsvRow(
@@ -57,6 +64,7 @@ object Exports {
                             s.reps?.toString().orEmpty(), s.repRange,
                             s.intensity?.trimmed().orEmpty(), s.status.name.lowercase(),
                             if (i == 0) ex.note else "",
+                            if (e.deload) "yes" else "",
                         ),
                     )
                 }
@@ -122,6 +130,13 @@ object Exports {
         }
     }
 
+    /** a blank row (except right after the header), then "# heading" in the first column */
+    private fun StringBuilder.appendSeparator(heading: String) {
+        // more than the header row written already: separate from the workout above
+        if (lastIndexOf("\r\n", length - 3) >= 0) append("\r\n")
+        appendCsvRow(listOf("# $heading"))
+    }
+
     private fun StringBuilder.appendCsvRow(cells: List<String>) {
         append(cells.joinToString(",") { csvEscape(it) })
         append("\r\n")
@@ -131,4 +146,20 @@ object Exports {
         if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
             "\"" + value.replace("\"", "\"\"") + "\""
         } else value
+}
+
+/** "Week 2 · Day 1 · Mon 2026-12-14", with "deload" when it was one; the week only when known */
+fun AppData.logHeading(e: LogEntry): String {
+    val date = runCatching { java.time.LocalDate.parse(e.date) }.getOrNull()
+    val program = programs.find { it.id == e.programId }
+    val week = if (date != null && program?.startedOn != null && e.date >= program.startedOn) {
+        program.weekOn(date).week
+    } else null
+    val day = date?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)
+    return listOfNotNull(
+        week?.let { "Week $it" },
+        e.workoutName,
+        listOfNotNull(day, e.date).joinToString(" "),
+        "deload".takeIf { e.deload },
+    ).joinToString(" · ")
 }

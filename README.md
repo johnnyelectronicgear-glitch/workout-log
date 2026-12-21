@@ -11,7 +11,7 @@ Light's Tool Manager.
 > **Status:** personal-use tool, under active development. It isn't in Light's public Tool
 > Library yet. See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
 
-## What it does (0.5.0)
+## What it does (0.6.2)
 
 - **Home screen built around "what's next".** A big boxed card shows the workout to do today
   (or the one in progress, with a progress bar), its first few exercises, and one START or
@@ -22,9 +22,18 @@ Light's Tool Manager.
   up, one button moves you to the next program in your list (handy for phased programs).
 - **Quick workout** for a one-off session that isn't part of any program.
 - **Logging at the gym.** Each exercise shows its sets as a table (weight, reps, rep range,
-  RPE/RIR, done). Tap any number to change just that number, tap the box to mark the set done
+  RIR, done). Tap any number to change just that number, tap the box to mark the set done
   or failed, and finish the workout to save it to the log. NEXT moves to the next exercise,
   each exercise takes a note for the day, and you see last time's sets and note.
+- **Rest timer** that starts when you mark a set done and buzzes when rest is over (3:00 for
+  compound lifts, 1:30 otherwise, adjustable). Switch it, or just the buzz, off in Settings.
+- **Warm-up sets** worked out from your first set (40/60/80%), on for compound lifts.
+- **Personal records and estimated 1RM** per exercise, with a PR mark when you beat one, and an
+  **exercise history page** (sessions, records, 1RM trend).
+- **Progression nudges** ("Try 190 × 8") from your last session's reps and RIR, **deload weeks**,
+  **skip or swap** a scheduled workout, **supersets** (A1/A2), and **exercise swaps** from a built-in
+  list of about 150 exercises.
+- **Weekly volume** per muscle on front and back body outlines.
 - **Workout log** as a month calendar (a dot under each day you trained) or a list grouped by month.
 - **Clear navigation.** Lines separate the bars and sections, rows have a › arrow, deeper screens
   show where you are (Program › Workout). The home screen has no title; the version is in Settings (gear icon).

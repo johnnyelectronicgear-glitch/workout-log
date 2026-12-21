@@ -5,6 +5,62 @@ was given up. Newest first. Add an entry when you make a choice someone might la
 
 ---
 
+### D-026 · CSV layout: blank rows and "#" heading lines (2026-12-21)
+**Decision:** Exports keep one row per set and the same columns, and add a blank row plus a
+`# …` line in the first column before each workout. Import skips blank rows and any row whose
+first filled cell starts with `#`.
+**Why:** Johnny's complaint was that rows ran together in a spreadsheet; he wanted layout only,
+still one file per kind. A `#` line survives Excel and Sheets and is easy to skip.
+
+### D-025 · Deload, skip and swap change how the schedule is read, not the templates (2026-12-21)
+**Decision:** A deload is a start date on the program (7 days). Starting a workout in that window
+stores the workout's exercises in `deloadBackup` and lightens them (35% off, bottom of range,
+half the sets rounded up); finishing or stopping puts the backup back. Skips and swaps add to
+`Program.scheduleShift`, which maps each weekly training slot to the workout `shift` slots
+earlier; a skip also marks today as skipped.
+**Why:** Templates keep your real numbers, so nothing has to be "un-deloaded" by hand, and a
+shift counter makes "slide everything forward" one number instead of rewriting weekdays.
+**Cost:** A skip only applies to programs with weekdays set (a rotation has nothing to slide).
+
+### D-024 · Progression = double progression with RIR (2026-12-21)
+**Decision:** Suggestions come from the last two non-deload sessions: all sets at the top of the
+range → +5 lbs and back to the bottom (hold if all at 0 RIR); in range at 3+ RIR → +5 lbs; in
+range → +1 rep; below range → hold, twice → about 10% less. Only a suggestion, tap to apply.
+**Why:** Modelled on MacroFactor-style double progression, which Johnny wanted in a realistic form.
+
+### D-023 · Built-in exercise list with fuzzy name matching (2026-12-21)
+**Decision:** About 150 exercises in `Library.kt`, matched to your names by words after evening
+out plurals and short forms, with a 0.5 similarity threshold. Your own tags (`customExercises`)
+win over the list. Superset notes in names are ignored when comparing names.
+**Why:** Swaps, the body map and rest defaults need tags, and retyping MAPS names to match an
+exact list would be a chore. A test checks that every MAPS exercise matches.
+
+### D-022 · Rest timer uses a Light alert and our own buzz (2026-12-19)
+**Decision:** The rest timer schedules a Light alert (`capabilities = ["alerts"]`) for the end of
+rest. `ToolEntryPoint.onAlert` buzzes with `LightVibrationUsage.Alarm` (which works with the
+screen off) and dismisses the alert at once. The countdown itself lives in memory
+(`RestTimer`). With the buzz switched off, no alert is scheduled.
+**Why:** An alert is the only SDK way to wake the phone at a set time. The SDK's alert
+notification is silent, so the tool buzzes itself. Dismissing right away stops LightOS from
+bringing the tool back every time the screen turns off.
+**Cost:** Needs the notification permission (asked once). If the process is killed the on-screen
+countdown is lost, but the alert still fires.
+
+### D-021 · PRs and estimated 1RM (2026-12-19)
+**Decision:** Three records per exercise name, from sets marked done: heaviest weight, best
+estimated 1RM, most reps at each weight. Estimated 1RM is Epley with RIR added to reps
+(weight × (1 + (reps + RIR) / 30)), skipped past 12 reps to failure. No PR badges the first time
+an exercise is done, and a rep PR only counts at a weight lifted before.
+**Why:** Epley with reps-to-failure is the usual RIR-aware estimate (it's what MacroFactor-style
+apps describe), and above ~12 reps estimates get unreliable. Without the first-time rule every
+set of a new exercise would be a "PR".
+
+### D-020 · RIR only (2026-12-19)
+**Decision:** Effort is logged as RIR only. A one-time migration (`AppData.rirOnly`) switches
+program exercises to RIR and blanks their RPE numbers. The log keeps RPE where it was recorded.
+**Why:** Johnny's call: one scale keeps things simple, and RPE can't honestly be converted to RIR.
+**Cost:** Old RPE numbers stay in history but don't feed 1RM estimates or (0.6.1) progression.
+
 ### D-019 · Full rename to Workout Log, new tool id (2026-12-16)
 **Decision:** Everything is renamed: tool id `com.johnnyelectronicgear.workoutlog`, Kotlin
 package, class names (`AppData`, `AppRepository`, ...), docs folder, workflow and the GitHub

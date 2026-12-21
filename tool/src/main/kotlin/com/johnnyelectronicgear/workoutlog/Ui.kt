@@ -45,6 +45,18 @@ import java.util.Locale
 abstract class AppScreen<T>(sealedActivity: SealedLightActivity) : SimpleLightScreen<T>(sealedActivity) {
     protected val repo: AppRepository by lazy { AppRepository.get(lightContext) }
 
+    init {
+        // lets a rest-timer alert buzz, including one that woke the tool up (0.6.0)
+        RestTimer.attach(sealedActivity.vibrator)
+    }
+
+    /** starts the rest timer after a set is marked done, if timers are on in Settings */
+    protected fun startRestAfterSet(ex: Exercise) {
+        val settings = repo.data.value.settings
+        if (!settings.restTimer) return
+        RestTimer.start(lightContext.notifications, ex.restSecondsOrDefault(), ex.name, settings.restBuzz)
+    }
+
     /** asks for a line of text with the Light keyboard; [onDone] only runs if they submit */
     protected fun askText(
         title: String,
@@ -309,7 +321,7 @@ private fun RowScope.Cell(
 enum class SetField(val label: String) { WEIGHT("Weight"), REPS("Reps"), RANGE("Rep range"), INTENSITY("") }
 
 /**
- * Sets as a table: # · WEIGHT · REPS · RANGE · RPE/RIR · done mark.
+ * Sets as a table: # · WEIGHT · REPS · RANGE · RIR · done mark.
  * Each number is its own tap target, so you edit one field at a time (0.4.2). Tap # for the
  * whole set (and DELETE SET); tap the mark column to cycle · → ✓ → ✕.
  */
@@ -320,6 +332,8 @@ fun SetTable(
     onEditField: ((Int, SetField) -> Unit)?,
     onOpenSet: ((Int) -> Unit)?,
     onToggleStatus: ((Int) -> Unit)?,
+    /** sets that beat a personal record; their # shows "PR" (0.6.0) */
+    prSets: Set<Int> = emptySet(),
 ) {
     Row(modifier = Modifier.fillMaxWidth().padding(top = 0.6f.gridUnitsAsDp(), bottom = 0.2f.gridUnitsAsDp())) {
         Cell("#", 1.2f, header = true)
@@ -343,7 +357,8 @@ fun SetTable(
         ) {
             Row(modifier = Modifier.weight(11.4f)) {
                 fun edit(field: SetField): (() -> Unit)? = onEditField?.let { f -> { f(i, field) } }
-                Cell("${i + 1}", 1.2f, dim = true, onClick = onOpenSet?.let { f -> { f(i) } })
+                val isPr = i in prSets
+                Cell(if (isPr) "PR" else "${i + 1}", 1.2f, dim = !isPr, onClick = onOpenSet?.let { f -> { f(i) } })
                 Cell(set.weight?.trimmed() ?: "–", 3f, onClick = edit(SetField.WEIGHT))
                 Cell(set.reps?.toString() ?: "–", 2.2f, onClick = edit(SetField.REPS))
                 Cell(set.repRange.ifBlank { "–" }, 3f, onClick = edit(SetField.RANGE))

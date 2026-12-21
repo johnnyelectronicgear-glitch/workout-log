@@ -34,6 +34,13 @@ class AppRepository private constructor(
     private val _data = MutableStateFlow(load())
     val data: StateFlow<AppData> = _data.asStateFlow()
 
+    init {
+        // 0.6.0: programs switch to RIR only, once
+        if (!_data.value.rirOnly) update { it.migratedToRirOnly() }
+        // 0.6.1: "(superset A)" in names becomes A1/A2 labels, once
+        if (!_data.value.supersetsTagged) update { it.migratedSupersets() }
+    }
+
     private fun load(): AppData = try {
         if (file.exists()) json.decodeFromString(AppData.serializer(), file.readText()) else AppData()
     } catch (e: Exception) {
@@ -112,6 +119,10 @@ class AppRepository private constructor(
     fun exercise(programId: Long, workoutId: Long, exerciseId: Long): Exercise? =
         workout(programId, workoutId)?.exercises?.find { it.id == exerciseId }
 
+    // ── settings ─────────────────────────────────────────────────────
+
+    fun updateSettings(transform: (Settings) -> Settings) = update { it.copy(settings = transform(it.settings)) }
+
     // ── programs ─────────────────────────────────────────────────────
 
     fun addProgram(name: String) = update { d ->
@@ -129,13 +140,13 @@ class AppRepository private constructor(
     fun startProgramFresh(programId: Long) = update { d ->
         d.copy(
             activeProgramId = programId,
-            programs = d.programs.map { if (it.id == programId) it.copy(startedOn = null) else it },
+            programs = d.programs.map { if (it.id == programId) it.freshRun() else it },
         )
     }
 
     fun setProgramWeeks(programId: Long, weeks: Int?) = updateProgram(programId) { it.copy(weeks = weeks) }
 
-    fun restartProgram(programId: Long) = updateProgram(programId) { it.copy(startedOn = null) }
+    fun restartProgram(programId: Long) = updateProgram(programId) { it.freshRun() }
 
     /** moves a program up (-1) or down (+1) in the list; the order decides what comes next */
     fun moveProgram(programId: Long, direction: Int) = update { d ->
@@ -189,8 +200,52 @@ class AppRepository private constructor(
 
     // ── sessions (the workout being done right now) ──────────────────
 
+    /** starts a workout; in a deload week its numbers are lightened for today (0.6.1) */
     fun startSession(programId: Long, workoutId: Long) = update { d ->
-        d.copy(session = ActiveSession(programId, workoutId, todayIso()))
+        val today = java.time.LocalDate.now()
+        val program = d.programs.find { it.id == programId }
+        val deload = program != null && !program.quick && program.activeDeload(today) != null
+        d.copy(
+            session = ActiveSession(programId, workoutId, todayIso()),
+            programs = if (!deload) d.programs else d.programs.map { p ->
+                if (p.id != programId) p
+                else p.copy(
+                    workouts = p.workouts.map { w ->
+                        if (w.id != workoutId || w.deloadBackup != null) w
+                        else w.copy(
+                            deloadBackup = w.exercises,
+                            exercises = w.exercises.map { it.deloaded(d.stepFor(it.name)) },
+                        )
+                    },
+                )
+            },
+        )
+    }
+
+    // ── deload, skip and swap (0.6.1) ────────────────────────────────
+
+    fun startDeload(programId: Long) = updateProgram(programId) { p ->
+        p.copy(deloads = p.deloads + todayIso())
+    }
+
+    /** ends a running deload early: it no longer counts as a paused week */
+    fun endDeload(programId: Long) = updateProgram(programId) { p ->
+        val active = p.activeDeload(java.time.LocalDate.now())?.toString()
+        p.copy(deloads = p.deloads.filterNot { it == active })
+    }
+
+    /** today's scheduled workout moves to the next training day; the rest slide forward */
+    fun skipToday(programId: Long) = updateProgram(programId) { p ->
+        p.copy(scheduleShift = p.scheduleShift + 1, skippedOn = todayIso())
+    }
+
+    /**
+     * Does [workoutId] today instead of today's scheduled workout, which stays next up. With no
+     * schedule (rotation) it just starts the workout.
+     */
+    fun swapToday(programId: Long, workoutId: Long, replacesScheduled: Boolean) {
+        if (replacesScheduled) updateProgram(programId) { p -> p.copy(scheduleShift = p.scheduleShift + 1) }
+        startSession(programId, workoutId)
     }
 
     /** stops the current workout without logging it and clears its done marks */
@@ -313,18 +368,62 @@ class AppRepository private constructor(
         }
     }
 
+    fun setSuperset(programId: Long, workoutId: Long, exerciseId: Long, label: String) =
+        updateExercise(programId, workoutId, exerciseId) { it.copy(superset = label.trim().uppercase()) }
+
+    /** fills a progression suggestion into the sets not done yet */
+    fun applySuggestion(programId: Long, workoutId: Long, exerciseId: Long, s: Suggestion) =
+        updateExercise(programId, workoutId, exerciseId) { it.withSuggestion(s) }
+
+    /**
+     * Swaps an exercise for [newName]. Today only keeps the program's name in `swappedFrom`, and
+     * the name goes back when the workout is finished or stopped.
+     */
+    fun swapExercise(programId: Long, workoutId: Long, exerciseId: Long, newName: String, permanent: Boolean) =
+        updateExercise(programId, workoutId, exerciseId) { ex ->
+            if (permanent) ex.copy(name = newName, swappedFrom = null)
+            else ex.copy(name = newName, swappedFrom = ex.swappedFrom ?: ex.name)
+        }
+
+    /** tags an exercise that isn't in the built-in list with its main muscle */
+    fun tagExercise(name: String, muscle: Muscle) = update { d ->
+        val info = ExerciseInfo(
+            name = baseExerciseName(name),
+            primary = muscle,
+            equipment = guessEquipment(name),
+            compound = isCompoundName(name),
+        )
+        d.copy(customExercises = d.customExercises.filterNot { sameExercise(it.name, name) } + info)
+    }
+
+    fun setRestSeconds(programId: Long, workoutId: Long, exerciseId: Long, seconds: Int?) =
+        updateExercise(programId, workoutId, exerciseId) { it.copy(restSeconds = seconds) }
+
+    fun setWarmups(programId: Long, workoutId: Long, exerciseId: Long, on: Boolean) =
+        updateExercise(programId, workoutId, exerciseId) { it.copy(warmups = on) }
+
+    /** ticks a warm-up set off, or back on */
+    fun toggleWarmup(programId: Long, workoutId: Long, exerciseId: Long, index: Int) {
+        updateExercise(programId, workoutId, exerciseId) { ex ->
+            val done = if (index in ex.warmupsDone) ex.warmupsDone - index else ex.warmupsDone + index
+            ex.copy(warmupsDone = done.sorted())
+        }
+        if (_data.value.session == null) startSession(programId, workoutId)
+    }
+
     fun setExerciseNote(programId: Long, workoutId: Long, exerciseId: Long, note: String) =
         updateExercise(programId, workoutId, exerciseId) { it.copy(note = note) }
 
     fun clearExercise(programId: Long, workoutId: Long, exerciseId: Long) =
         updateExercise(programId, workoutId, exerciseId) { it.cleared() }
 
-    /** marking a set starts the workout if nothing is in progress */
-    fun cycleSetStatus(programId: Long, workoutId: Long, exerciseId: Long, index: Int) {
+    /** marking a set starts the workout if nothing is in progress; returns the set's new mark */
+    fun cycleSetStatus(programId: Long, workoutId: Long, exerciseId: Long, index: Int): SetStatus? {
         updateExercise(programId, workoutId, exerciseId) { ex ->
             ex.copy(sets = ex.sets.mapIndexed { i, s -> if (i == index) s.copy(status = s.status.next()) else s })
         }
         if (_data.value.session == null) startSession(programId, workoutId)
+        return exercise(programId, workoutId, exerciseId)?.sets?.getOrNull(index)?.status
     }
 
     fun deleteSet(programId: Long, workoutId: Long, exerciseId: Long, index: Int) =
@@ -346,9 +445,10 @@ class AppRepository private constructor(
             date = date,
             programName = program.name,
             workoutName = workout.name,
-            exercises = workout.exercises,
+            exercises = workout.exercises.map { it.copy(swappedFrom = null) },
             programId = programId.takeUnless { program.quick },
             workoutId = workoutId.takeUnless { program.quick },
+            deload = workout.deloadBackup != null,
         )
         // newest date first; same-day entries keep the latest on top
         val insertAt = d.log.indexOfFirst { it.date <= date }.let { if (it < 0) d.log.size else it }

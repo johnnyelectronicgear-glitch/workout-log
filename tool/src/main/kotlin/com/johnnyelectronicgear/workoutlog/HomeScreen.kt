@@ -47,6 +47,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedAc
         val following = active?.let { data.programAfter(it) }
         val next = active?.takeUnless { finished }?.let { data.nextUp(it, today) }
 
+        // SKIP only makes sense for a workout scheduled today (0.6.1)
+        val canSkip = session == null && active != null && next != null &&
+            next.whenLabel == "Today" && active.workouts.any { it.days.isNotEmpty() }
+
         val bottom: LightBarButton? = when {
             session != null && sessionWorkout != null -> LightBarButton.Text(text = "RESUME", onClick = {
                 openWorkout(session.programId, session.workoutId)
@@ -71,7 +75,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedAc
                 icon = com.thelightphone.sdk.ui.LightIcons.SETTINGS,
                 onClick = { navigateTo(screenFactory = { SettingsScreen(it) }) },
             ),
-            bottomItems = listOfNotNull(bottom),
+            bottomItems = listOfNotNull(
+                if (canSkip) LightBarButton.Text(text = "SKIP", onClick = { skip(active!!, next!!.workout) }) else null,
+                bottom,
+            ),
             message = message,
             onDismissMessage = { message = null },
         ) {
@@ -121,9 +128,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedAc
                     }
                     if (active.workouts.size > 1) {
                         ListRow(
-                            title = "Other workouts",
-                            detail = "Start a different one from ${active.name}",
-                            onClick = { pickOtherWorkout(active) },
+                            title = if (canSkip) "Swap today's workout" else "Other workouts",
+                            detail = if (canSkip) "Do a different one today; ${next.workout.name} stays next up"
+                            else "Start a different one from ${active.name}",
+                            onClick = { pickOtherWorkout(active, replacing = next.workout.takeIf { canSkip }) },
                         )
                     }
                 }
@@ -171,6 +179,15 @@ class HomeScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedAc
                 trailing = if (data.log.isEmpty()) null else "$thisWeek this wk",
                 onClick = { navigateTo(screenFactory = { LogScreen(it) }) },
             )
+            val monday = today.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+            val volume = data.weeklyVolume(monday)
+            ListRow(
+                title = "Weekly volume",
+                detail = volume.sets.maxByOrNull { it.value }
+                    ?.let { (m, n) -> "Most: ${m.label}, ${n.setsLabel()} sets this week" }
+                    ?: "Sets per muscle, on a body map",
+                onClick = { navigateTo(screenFactory = { VolumeScreen(it) }) },
+            )
             ListRow(
                 title = "Programs",
                 detail = active?.let { a ->
@@ -191,13 +208,25 @@ class HomeScreen(sealedActivity: SealedLightActivity) : AppScreen<Unit>(sealedAc
         openWorkout(programId, workoutId)
     }
 
-    private fun pickOtherWorkout(program: Program) {
-        val labels = program.workouts.map { w ->
+    /** another workout today; when it replaces today's scheduled one, that one stays next up */
+    private fun pickOtherWorkout(program: Program, replacing: Workout?) {
+        val choices = program.workouts.filter { it.id != replacing?.id }
+        val labels = choices.map { w ->
             if (w.days.isEmpty()) w.name else "${w.name} (${w.daysLabel()})"
         }
-        chooseOption("Start which workout?", labels) { i ->
-            start(program.id, program.workouts[i].id)
+        chooseOption(if (replacing != null) "Do which workout today?" else "Start which workout?", labels) { i ->
+            val w = choices[i]
+            repo.swapToday(program.id, w.id, replacesScheduled = replacing != null)
+            openWorkout(program.id, w.id)
         }
+    }
+
+    private fun skip(program: Program, workout: Workout) {
+        confirm(
+            "Skip ${workout.name} today?\n\nIt moves to your next training day, and the rest of the " +
+                "schedule slides forward one day. Nothing is dropped.",
+            "SKIP",
+        ) { repo.skipToday(program.id) }
     }
 }
 
